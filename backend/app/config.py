@@ -1,0 +1,2 @@
+MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB
+SUPPORTED_LANGUAGES = {"am", "sid"}
