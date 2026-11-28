@@ -1,0 +1,7 @@
+@"
+node_modules/
+frontend-backup/
+frontend-local/
+**/node_modules/
+**/.env
+"@ | Set-Content .gitignore

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="am">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#1B5342" />
+    <link rel="icon" href="/logo.png" type="image/png" />
+    <title>HearMe</title>
+    <script>
+      try {
+        var saved = JSON.parse(localStorage.getItem("hearme.settings") || "null");
+        if (saved && typeof saved === "object") {
+          if (saved.theme === "light" || saved.theme === "dark") {
+            document.documentElement.setAttribute("data-theme", saved.theme);
+          }
+          if (saved.highContrast === true) {
+            document.documentElement.setAttribute("data-contrast", "high");
+          }
+          var size = Number(saved.textSize);
+          if (size >= 1.2 && size <= 4) {
+            document.documentElement.style.setProperty("--fs", size + "rem");
+          }
+        }
+      } catch (err) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
