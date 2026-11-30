@@ -1,4 +1,8 @@
-const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+// Production (Vercel): no VITE_API_URL → use same domain (relative URLs, no CORS).
+// Local dev: falls back to localhost backend.
+const API = import.meta.env.VITE_API_URL
+  ? import.meta.env.VITE_API_URL.replace(/\/$/, "")
+  : (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
 const MOCK_IF_OFFLINE = true;
 
 const MOCKS = [
