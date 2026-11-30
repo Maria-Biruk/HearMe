@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS = {
   theme: "system",
   textSize: 2.2,
   vibration: true,
-  highContrast: false
+  highContrast: false,
 };
 
 export function clampSize(value) {
@@ -16,7 +16,6 @@ export function clampSize(value) {
 export function sanitizeSettings(data) {
   const next = { ...DEFAULT_SETTINGS };
   if (!data || typeof data !== "object") return next;
-  next.language = "am";
   if (data.theme === "system" || data.theme === "light" || data.theme === "dark") {
     next.theme = data.theme;
   }
@@ -32,7 +31,7 @@ export function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     return sanitizeSettings(JSON.parse(raw));
-  } catch (err) {
+  } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
@@ -40,7 +39,7 @@ export function loadSettings() {
 export function saveSettings(settings) {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch (err) {
+  } catch {
     /* Private browsing can block storage. Defaults still apply in memory. */
   }
 }
@@ -51,9 +50,7 @@ export function applySettings(settings) {
   else root.setAttribute("data-theme", settings.theme);
 
   root.style.setProperty("--fs", settings.textSize.toFixed(1) + "rem");
-
   if (settings.highContrast) root.setAttribute("data-contrast", "high");
   else root.removeAttribute("data-contrast");
-
   root.lang = settings.language;
 }

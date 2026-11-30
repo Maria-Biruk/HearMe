@@ -1,19 +1,20 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { transcribeAudio } from "../services/api";
 
 function MicIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3A5.3 5.3 0 0 1 12 16.3 5.3 5.3 0 0 1 6.7 11H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-1.7z" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+      <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8 21h8"></path>
     </svg>
   );
 }
 
 function StopIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="6" y="6" width="12" height="12" rx="2.5" />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="2"></rect>
     </svg>
   );
 }
@@ -22,57 +23,119 @@ function buzz(enabled) {
   if (!enabled || typeof navigator.vibrate !== "function") return;
   try {
     navigator.vibrate(200);
-  } catch (err) {
+  } catch {
     /* Some browsers block vibration outside a direct tap. */
   }
 }
 
-export default function Microphone({ language, vibration, serverError, onStatus, onCaption }) {
+function formatDuration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export default function Microphone({
+  language,
+  vibration,
+  serverError,
+  onStatus,
+  onCaption,
+  onRecordingChange,
+}) {
   const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const buttonRef = useRef(null);
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
   const chunksRef = useRef([]);
   const recordingRef = useRef(false);
   const micLockRef = useRef(false);
   const busyRef = useRef(false);
-  const optionsRef = useRef({ language, vibration, serverError, onStatus, onCaption });
-  optionsRef.current = { language, vibration, serverError, onStatus, onCaption };
+  const timerRef = useRef(null);
+  const startedAtRef = useRef(0);
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const animationRef = useRef(null);
+  const optionsRef = useRef({ language, vibration, serverError, onStatus, onCaption, onRecordingChange });
+  optionsRef.current = { language, vibration, serverError, onStatus, onCaption, onRecordingChange };
 
   function releaseMic() {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }
+
+  function stopMeter() {
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    animationRef.current = null;
+    analyserRef.current = null;
+    audioContextRef.current?.close().catch(() => {});
+    audioContextRef.current = null;
+    buttonRef.current?.style.setProperty("--mic-level", "0");
+  }
+
+  function startMeter(stream) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    try {
+      const context = new AudioContextClass();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.75;
+      context.createMediaStreamSource(stream).connect(analyser);
+      audioContextRef.current = context;
+      analyserRef.current = analyser;
+      const samples = new Uint8Array(analyser.frequencyBinCount);
+
+      const update = () => {
+        analyser.getByteFrequencyData(samples);
+        const level = samples.reduce((sum, value) => sum + value, 0) / (samples.length * 255);
+        buttonRef.current?.style.setProperty("--mic-level", level.toFixed(3));
+        animationRef.current = requestAnimationFrame(update);
+      };
+      update();
+    } catch {
+      /* CSS motion remains as a fallback when Web Audio is unavailable. */
     }
   }
 
   function setMicRecording(on) {
     recordingRef.current = on;
     setRecording(on);
+    optionsRef.current.onRecordingChange?.(on);
+    if (on) {
+      startedAtRef.current = Date.now();
+      setElapsed(0);
+      timerRef.current = window.setInterval(() => {
+        setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+      }, 250);
+    } else {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+      stopMeter();
+    }
   }
 
   async function sendRecording(file) {
-    const { vibration: canBuzz, serverError: fallback, onStatus: report, onCaption: addCaption } = optionsRef.current;
+    const current = optionsRef.current;
     busyRef.current = true;
-    report({ kind: "key", key: "thinking", error: false });
-    const result = await transcribeAudio(file, fallback);
+    current.onStatus({ kind: "key", key: "thinking", error: false });
+    const result = await transcribeAudio(file, current.serverError);
     busyRef.current = false;
-    if (result.type === "caption") {
-      addCaption(result.text);
-      buzz(canBuzz);
-      report({ kind: "empty" });
-      return;
-    }
-    if (result.type === "demo") {
-      addCaption(result.text);
-      buzz(canBuzz);
-      report({ kind: "key", key: "demo", error: false });
+
+    if (result.type === "caption" || result.type === "demo") {
+      current.onCaption(result.text);
+      buzz(current.vibration);
+      current.onStatus({
+        kind: "key",
+        key: result.mode === "mock_fallback" || result.type === "demo" ? "demo" : "ready",
+        error: false,
+      });
       return;
     }
     if (result.type === "raw") {
-      report({ kind: "raw", text: result.text, error: true });
+      current.onStatus({ kind: "raw", text: result.text, error: true });
       return;
     }
-    report({ kind: "key", key: result.key, error: true });
+    current.onStatus({ kind: "key", key: result.key, error: true });
   }
 
   async function startRecording() {
@@ -84,9 +147,12 @@ export default function Microphone({ language, vibration, serverError, onStatus,
       report({ kind: "key", key: "micUnsupported", error: true });
       return;
     }
+
     try {
-      streamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
+      streamRef.current = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch {
       micLockRef.current = false;
       report({ kind: "key", key: "micBlocked", error: true });
       return;
@@ -102,7 +168,7 @@ export default function Microphone({ language, vibration, serverError, onStatus,
       recorder = mime
         ? new MediaRecorder(streamRef.current, { mimeType: mime })
         : new MediaRecorder(streamRef.current);
-    } catch (err) {
+    } catch {
       micLockRef.current = false;
       releaseMic();
       report({ kind: "key", key: "micUnsupported", error: true });
@@ -111,7 +177,7 @@ export default function Microphone({ language, vibration, serverError, onStatus,
 
     recorderRef.current = recorder;
     recorder.addEventListener("dataavailable", (event) => {
-      if (event.data && event.data.size) chunksRef.current.push(event.data);
+      if (event.data?.size) chunksRef.current.push(event.data);
     });
     recorder.addEventListener("stop", () => {
       const type = recorder.mimeType || mime || "audio/webm";
@@ -123,12 +189,13 @@ export default function Microphone({ language, vibration, serverError, onStatus,
         optionsRef.current.onStatus({ kind: "key", key: "tooShort", error: true });
         return;
       }
-      const safari = type.indexOf("mp4") !== -1;
+      const safari = type.includes("mp4");
       const file = new File([blob], safari ? "speech.mp4" : "speech.webm", { type });
       sendRecording(file);
     });
 
     recorder.start();
+    startMeter(streamRef.current);
     setMicRecording(true);
     report({ kind: "key", key: "listening", error: false });
   }
@@ -145,22 +212,34 @@ export default function Microphone({ language, vibration, serverError, onStatus,
 
   function onClick() {
     if (busyRef.current) return;
-    if (recordingRef.current) {
-      stopRecording();
-      return;
-    }
-    if (micLockRef.current) return;
-    startRecording();
+    if (recordingRef.current) stopRecording();
+    else if (!micLockRef.current) startRecording();
   }
 
+  useEffect(() => () => {
+    window.clearInterval(timerRef.current);
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    releaseMic();
+    audioContextRef.current?.close().catch(() => {});
+  }, []);
+
   return (
-    <button
-      type="button"
-      className={recording ? "mic recording" : "mic"}
-      aria-label={t(recording ? "micStop" : "micStart", language)}
-      onClick={onClick}
-    >
-      {recording ? <StopIcon /> : <MicIcon />}
-    </button>
+    <div className="mic-control">
+      <div className="mic-halo" aria-hidden="true"></div>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`mic${recording ? " recording" : ""}`}
+        aria-label={t(recording ? "micStop" : "micStart", language)}
+        aria-pressed={recording}
+        aria-busy={busyRef.current}
+        onClick={onClick}
+      >
+        {recording ? <StopIcon /> : <MicIcon />}
+      </button>
+      <span className="mic-caption">
+        {recording ? formatDuration(elapsed) : t("micHint", language)}
+      </span>
+    </div>
   );
 }
