@@ -1,0 +1,10 @@
+# Railway deployment configuration for HearMe backend
+[build]
+dockerfile = "Dockerfile"
+
+[deploy]
+startCommand = "./startup.sh"
+healthcheckPath = "/health"
+healthcheckTimeout = 300
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3

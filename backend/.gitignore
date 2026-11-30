@@ -1,1 +1,11 @@
-models/
+.venv/
+__pycache__/
+*.pyc
+.env
+# Ignore model weights (too large for git) but keep the directory
+models/**/*.bin
+models/**/*.safetensors
+models/**/*.pt
+models/**/*.pth
+!models/.gitkeep
+!models/README.md

@@ -1,0 +1,12 @@
+# Render deployment configuration for HearMe backend
+services:
+  - type: web
+    name: hearme-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: CORS_ORIGINS
+        value: https://hearme.vercel.app,https://your-vercel-url.vercel.app
