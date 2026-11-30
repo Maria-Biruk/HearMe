@@ -174,3 +174,54 @@ HearMe takes a step toward a more inclusive future by using AI to help people un
 ---
 
 **GitHub Repository:** https://github.com/Maria-Biruk/HearMe
+
+---
+
+## 11. Deployment
+
+### Frontend — Vercel
+
+The frontend deploys automatically from GitHub via `vercel.json`.
+
+```bash
+# vercel.json handles everything — just connect repo in Vercel dashboard
+# Build command:  cd frontend && npm install && npm run build
+# Output dir:     frontend/dist
+```
+
+Set environment variable in Vercel dashboard:
+```
+VITE_API_URL = https://your-backend.up.railway.app
+```
+
+### Backend — Railway (or Render)
+
+```bash
+# 1. Connect this repo in Railway dashboard
+# 2. Railway detects Dockerfile automatically
+# 3. Add environment variables:
+PORT=8000
+CORS_ORIGINS=https://your-app.vercel.app
+
+# On first boot, startup.sh downloads the Amharic ASR model (~1.2 GB)
+# Subsequent boots use the cached model
+```
+
+### Local Development
+
+**Backend:**
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+pip install torch torchaudio "transformers>=4.48,<5.0" --extra-index-url https://download.pytorch.org/whl/cpu
+.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Frontend:**
+```bash
+cd frontend
+npm install
+npm run dev
+# → http://localhost:5173
+```

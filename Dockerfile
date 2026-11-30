@@ -1,11 +1,10 @@
 # ── HearMe Backend — Production Dockerfile ──────────────────────
-# Uses Python 3.11 slim to keep image size reasonable.
-# Model is downloaded from HuggingFace at first startup and cached
-# in /app/models so Railway's persistent volume keeps it across deploys.
+# Python 3.11-slim + CPU-only PyTorch (no GPU needed on Railway/Render)
+# Model is downloaded at first startup via startup.sh
 
 FROM python:3.11-slim
 
-# System deps needed by soundfile / av / scipy
+# System packages needed by av (PyAV) and soundfile
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libsndfile1 \
@@ -13,28 +12,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python dependencies in two layers for better Docker caching
+# 1. Install base API dependencies
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install ML packages (torch CPU-only — smaller image, no GPU needed on Railway)
+# 2. Install CPU-only PyTorch + ML packages (saves ~3 GB vs CUDA build)
 RUN pip install --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
     torch==2.1.2+cpu \
     torchaudio==2.1.2+cpu \
-    transformers>=4.48,\<5.0 \
-    --extra-index-url https://download.pytorch.org/whl/cpu
+    "transformers>=4.48,<5.0" \
+    safetensors \
+    accelerate
 
-# Copy application code
+# 3. Copy application source
 COPY backend/app ./app
 COPY backend/model_code ./model_code
 COPY backend/models ./models
 
-# Copy startup script that downloads the model if not already cached
+# 4. Copy and permission the startup script
 COPY backend/startup.sh ./startup.sh
 RUN chmod +x ./startup.sh
 
-# Expose port
 EXPOSE 8000
 
-# Run startup script (downloads model if missing) then start uvicorn
+# startup.sh downloads model on first boot then launches uvicorn
 CMD ["./startup.sh"]
